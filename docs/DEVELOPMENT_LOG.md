@@ -51,3 +51,24 @@
 - The job worker is embedded in the API process, because free hosting tiers lack worker dynos.
 - Analysis uses fixed procedure templates rather than model-generated code, for security.
 - Manuscript writers may cite only project references, by citekey.
+
+## 2026-12-02: First live run with a real model (Groq)
+
+**Provider attempts**
+- The supplied Gemini keys returned HTTP 402 (prepaid credits depleted).
+- Switched to Groq's free tier (`openai/gpt-oss-120b`).
+
+**Adapting to the free tier's limits (8,000 tokens/minute)**
+- Added a context budget, an output cap and provider extra-body settings.
+- 429 handling now honours retry-after headers.
+- 402 and 413 responses give clear errors.
+- Whole-manuscript reviews are abridged proportionally when a budget is set.
+
+**Fixes from inspecting real output**
+- Retrieval now prioritises curated project references.
+- Reference verification accepts online-first vs print years and compound surnames.
+- Writer length requests are calibrated.
+- Short quoted terms are no longer flagged as quotations needing pages.
+
+**Results:** all agent workflows and a complete 7,000-word manuscript ran successfully. Details are in
+`docs/STATUS.md`.

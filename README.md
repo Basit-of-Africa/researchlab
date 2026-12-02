@@ -100,7 +100,7 @@ which provider is missing.
 cd backend && pytest -q
 ```
 
-The 55 backend tests run against real PostgreSQL + pgvector, including live OpenAlex and Crossref calls.
+The 60 backend tests run against real PostgreSQL + pgvector, including live OpenAlex and Crossref calls.
 Those live tests are skipped when the network is unavailable.
 
 ```bash

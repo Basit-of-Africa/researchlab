@@ -41,7 +41,13 @@ Respect publisher terms, repository licences and API terms of use.
 availability errors. Model names live only in configuration. Agents call the router, never a vendor SDK,
 so you can swap models without touching the agent architecture.
 
-The provider adapters were not exercised against live endpoints during development, because no
-credentials or local Ollama were available. The request and response handling follows each provider's
-documented REST interface. The agent pipelines above them were tested end to end with a deterministic
-test provider. **The first live run of each provider should be watched**; see `docs/STATUS.md`.
+**Live verification.**
+
+- **OpenAI-compatible (Groq):** verified live with `openai/gpt-oss-120b` across all agent workflows
+  and a complete manuscript (see `docs/STATUS.md`).
+- **Gemini:** the request format was accepted by the live API, but both keys tried returned HTTP 402
+  (no prepaid credit), so generation is unverified.
+- **Ollama:** not exercised.
+
+For free tiers with low tokens-per-minute limits, set `LLM_CONTEXT_CHAR_BUDGET`, `LLM_MAX_OUTPUT_TOKENS`
+and `LLM_MAX_RETRIES`. `backend/.env.example` has the tested Groq configuration.

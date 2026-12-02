@@ -320,8 +320,12 @@ def audit_text(sections: list[dict], references: list[Reference]) -> dict:
             after = content[q.end() : q.end() + 80]
             nxt = CITE_GROUP.match(after.lstrip())
             if not nxt or not any(it.group(2) for it in CITE_ITEM.finditer(nxt.group(1))):
-                findings.append({"severity": "high", "type": "quotation_needs_page", "section": s["key"],
-                                 "context": q.group(0)[:160], "message": "Direct quotation without a cited page/locator."})
+                if len(q.group(1).split()) >= 6:
+                    findings.append({"severity": "high", "type": "quotation_needs_page", "section": s["key"],
+                                     "context": q.group(0)[:160], "message": "Direct quotation without a cited page/locator."})
+                else:  # short quoted terms are usually concept labels, but may still be borrowed wording
+                    findings.append({"severity": "low", "type": "quoted_term", "section": s["key"], "context": q.group(0)[:160],
+                                     "message": "Quoted term: if this is the source's exact wording, cite it with a page."})
         for marker in re.findall(r"\[(?:CITATION NEEDED|EVIDENCE REQUIRED)[^\]]*\]", content):
             findings.append({"severity": "high", "type": "unsupported_claim", "section": s["key"], "context": marker,
                              "message": "The writer marked a claim as lacking verified support."})

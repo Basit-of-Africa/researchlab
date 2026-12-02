@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     llm_context_char_budget: int = 0
     llm_max_output_tokens: int = 0
     llm_max_retry_wait_seconds: int = 65
+    # Fraction of a section's word target requested from the writer (models overshoot; 1.0 = no adjustment).
+    llm_length_calibration: float = 0.9
 
     # --- Embeddings ---------------------------------------------------------
     # hashing = dependency-free local lexical embedding (always available)

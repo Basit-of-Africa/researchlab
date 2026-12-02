@@ -33,3 +33,12 @@ def test_online_first_year_and_compound_surnames_are_not_mismatches():
     assert near["issues"] == [] and near["notes"][0]["note"] == "online and print years differ"
     bad = compare_metadata({"title": rec.title, "year": 2015, "authors": ["Smith"]}, rec)
     assert {i["field"] for i in bad["issues"]} == {"year", "first_author"}
+
+
+def test_short_quoted_terms_are_low_severity():
+    from app.services.citations import audit_text
+
+    rep = audit_text([{"id": "1", "key": "intro", "heading": "Intro", "content":
+        'Firms use “network bricolage” here. Scholars argue that “informal ties substitute for weak formal institutions in many markets” today.'}], [])
+    sev = {f["type"]: f["severity"] for f in rep["findings"]}
+    assert sev == {"quoted_term": "low", "quotation_needs_page": "high"}

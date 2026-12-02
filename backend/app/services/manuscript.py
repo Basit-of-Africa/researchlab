@@ -283,6 +283,10 @@ def write_section(db: Session, m: Manuscript, s: ManuscriptSection, job_id=None,
         items = project_foundation(db, m.owner_id, m.project_id) + data_items + reference_context(db, m, query)
         so_far = "\n\n".join(written)[-3000:]
         target = int(sub.get("target_words") or s.target_words / max(1, len(subs)))
+        # Models tend to overshoot length targets; ask slightly below (LLM_LENGTH_CALIBRATION, default 0.9).
+        from app.config import get_settings
+
+        ask = int(round(target * get_settings().llm_length_calibration / 10) * 10)
         instr = (
             f"MANUSCRIPT REQUIREMENTS\n{requirements_text(m)}\n\nCENTRAL ARGUMENT: {meta.get('central_argument') or 'not yet defined'}\n"
             f"KEY TERMS (use consistently): {terms or 'none defined'}\n\nPREVIOUS SECTIONS (summary):\n{_previous_summary(m, s.position)}\n\n"
@@ -290,7 +294,7 @@ def write_section(db: Session, m: Manuscript, s: ManuscriptSection, job_id=None,
             f"Section objective: {s.objective or 'see requirements'}\n"
             + (f"Points to cover: {sub.get('points')}\n" if sub.get("points") else "")
             + (f"Text already written in this section:\n{so_far}\n" if so_far else "")
-            + f"Length: approximately {target} words (stay within ±10%).\n"
+            + f"Length: approximately {ask} words (stay within ±10%; do not exceed {int(ask * 1.1)} words).\n"
             f"{no_data_rule}\n"
             "CITATION RULES: cite only CITABLE REFERENCE sources, using exactly their marker, e.g. [@key] or [@key, p. 4] "
             "(locators only when the excerpt shows the page). Combine as [@a; @b]. Never write author-year citations by hand. "
