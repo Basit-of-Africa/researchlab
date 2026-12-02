@@ -32,10 +32,23 @@ services:
         sync: false
       - key: SUPABASE_BUCKET
         value: researchlab
+      # Tested free configuration: Groq (OpenAI-compatible). See backend/.env.example.
       - key: LLM_PROVIDERS
-        value: gemini
-      - key: GEMINI_API_KEY
-        sync: false
+        value: openai_compat
+      - key: OPENAI_COMPAT_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: OPENAI_COMPAT_MODEL
+        value: openai/gpt-oss-120b
+      - key: OPENAI_COMPAT_EXTRA_BODY
+        value: '{"reasoning_effort": "low"}'
+      - key: OPENAI_COMPAT_API_KEY
+        sync: false          # Groq API key
+      - key: LLM_CONTEXT_CHAR_BUDGET
+        value: "9000"
+      - key: LLM_MAX_OUTPUT_TOKENS
+        value: "3000"
+      - key: LLM_MAX_RETRIES
+        value: "6"
       - key: EMBEDDING_PROVIDER
         value: hashing        # or "gemini" (external) — see docs/FREE_TIER_LIMITS.md
       - key: RUN_EMBEDDED_WORKER

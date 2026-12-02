@@ -176,3 +176,25 @@ def test_writing_style_profile(auth_client, llm):
     assert wp["qualitative"]["_label"] == "AI interpretation"
     wp = c.put(f"/api/profile/writing/{wp['id']}", json={"researcher_overrides": {"voice": "Avoid first person plural"}}).json()
     assert wp["researcher_overrides"]["voice"] == "Avoid first person plural"
+
+
+def test_retrieval_prioritises_curated_project_references(auth_client, llm):
+    """Agents see the project's curated references before unreviewed discoveries."""
+    from app.db import SessionLocal
+    from app.models import Publication, User
+    from app.services.agents.workflows import gather_sources
+
+    c = auth_client
+    pid = _project(c)
+    db = SessionLocal()
+    owner = db.query(User).first().id
+    noise = [Publication(owner_id=owner, title=f"Unrelated discovery about trust {i}", abstract="trust adoption") for i in range(10)]
+    ref_pub = Publication(owner_id=owner, title="Institutional voids and mobile money adoption by African SMEs", abstract="Mobile money adoption")
+    db.add_all(noise + [ref_pub])
+    db.commit()
+    c.post("/api/literature/references", json={"project_id": pid, "publication_id": str(ref_pub.id)})
+    import uuid as _u
+    g = gather_sources(db, owner, ["trust adoption"], project_id=_u.UUID(pid), use_openalex=False)
+    assert g["publications"][0]["id"] == str(ref_pub.id) and g["publications"][0]["curation"] == "project_reference"
+    assert all(p["curation"] != "discovered" for p in g["publications"])  # unreviewed records are not pulled from the library
+    db.close()

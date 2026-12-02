@@ -67,6 +67,8 @@ class PubRecord:
     cited_by_count: int | None = None
     concepts: list[str] = field(default_factory=list)
     referenced_works: list[str] = field(default_factory=list)
+    # All publication years the registry reports (online-first, print, issued) — they often differ.
+    year_candidates: list[int] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -322,12 +324,15 @@ def crossref_to_record(m: dict) -> PubRecord:
         )
     year = None
     date = ""
+    years: list[int] = []
     for k in ("published-print", "published-online", "published", "issued", "created"):
         parts = ((m.get(k) or {}).get("date-parts") or [[None]])[0]
         if parts and parts[0]:
-            year = int(parts[0])
-            date = "-".join(f"{p:02d}" if i else str(p) for i, p in enumerate(parts) if p)
-            break
+            if k != "created":
+                years.append(int(parts[0]))
+            if year is None:
+                year = int(parts[0])
+                date = "-".join(f"{p:02d}" if i else str(p) for i, p in enumerate(parts) if p)
     abstract = _strip_jats(m.get("abstract", ""))
     links = m.get("link") or []
     lic = m.get("license") or []
@@ -350,6 +355,7 @@ def crossref_to_record(m: dict) -> PubRecord:
         is_oa=True if any("creativecommons" in (x.get("URL") or "") for x in lic) else None,
         full_text_available=any(x.get("content-type") == "application/pdf" for x in links) and bool(lic),
         cited_by_count=m.get("is-referenced-by-count"),
+        year_candidates=sorted(set(years)),
     )
 
 

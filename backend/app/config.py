@@ -54,8 +54,14 @@ class Settings(BaseSettings):
     openai_compat_base_url: str = ""  # e.g. Groq, OpenRouter, LM Studio, vLLM
     openai_compat_api_key: str = ""
     openai_compat_model: str = ""
+    openai_compat_extra_body: str = ""  # JSON merged into requests, e.g. {"reasoning_effort": "low"}
     llm_timeout_seconds: int = 180
     llm_max_retries: int = 3
+    # Fit rate-limited providers (e.g. free tiers with low tokens-per-minute):
+    # 0 = unlimited. The budget caps the characters of source context given to an agent.
+    llm_context_char_budget: int = 0
+    llm_max_output_tokens: int = 0
+    llm_max_retry_wait_seconds: int = 65
 
     # --- Embeddings ---------------------------------------------------------
     # hashing = dependency-free local lexical embedding (always available)

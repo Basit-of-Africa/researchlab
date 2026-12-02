@@ -30,29 +30,76 @@ log = logging.getLogger("researchlab.agents")
 # ---------------------------------------------------------------------------
 # Shared retrieval tool
 # ---------------------------------------------------------------------------
+def curated_publication_ids(db: Session, owner_id: uuid.UUID, project_id=None) -> tuple[set, set]:
+    """(project reference ids, other curated ids). Unreviewed discovery records are not curated."""
+    from sqlalchemy import select
+
+    from app.models import CollectionPublication, DiscoveryQueueItem, KnowledgeCollection, Reference
+
+    proj = set()
+    if project_id:
+        proj = {i for (i,) in db.execute(select(Reference.publication_id).where(
+            Reference.owner_id == owner_id, Reference.project_id == project_id, Reference.publication_id.is_not(None))).all()}
+    other = {i for (i,) in db.execute(select(Reference.publication_id).where(
+        Reference.owner_id == owner_id, Reference.publication_id.is_not(None))).all()}
+    other |= {i for (i,) in db.execute(select(CollectionPublication.publication_id).join(KnowledgeCollection).where(
+        KnowledgeCollection.owner_id == owner_id)).all()}
+    other |= {i for (i,) in db.execute(select(DiscoveryQueueItem.publication_id).where(
+        DiscoveryQueueItem.owner_id == owner_id, DiscoveryQueueItem.status.in_(["approved", "saved"]))).all()}
+    return proj, other - proj
+
+
 def gather_sources(db: Session, owner_id: uuid.UUID, queries: list[str], *, project_id=None, use_openalex: bool = True,
                    kb_k: int = 6, oa_k: int = 6, year_from: int | None = None) -> dict:
+    """Retrieve evidence in priority order: the researcher's curated literature (project references
+    first), the knowledge base and notes, then fresh OpenAlex results interleaved across queries."""
+    from app.models import Publication
+    from app.services.search import search_publications
+
     kb: dict[str, dict] = {}
-    pubs: dict[str, dict] = {}
     notes: dict[str, dict] = {}
     warnings: list[str] = []
-    for q in [q for q in queries if q and q.strip()][:6]:
+    qs = [q for q in queries if q and q.strip()][:6]
+    proj_ids, curated_ids = curated_publication_ids(db, owner_id, project_id)
+    proj_hits: dict[str, dict] = {}
+    lib_hits: dict[str, dict] = {}
+    fresh_by_query: list[list[dict]] = []
+    for q in qs:
         for h in hybrid_search(db, owner_id, q, SearchFilters(), k=kb_k):
             kb.setdefault(h["chunk_id"], h)
         for n in search_notes(db, owner_id, q, project_id=None, k=3):
             notes.setdefault(n["note_id"], n)
+        for p in search_publications(db, owner_id, q, k=40):
+            if p.id in proj_ids:
+                proj_hits.setdefault(str(p.id), {**publication_to_dict(p), "curation": "project_reference"})
+            elif p.id in curated_ids:
+                lib_hits.setdefault(str(p.id), {**publication_to_dict(p), "curation": "library"})
+        fresh: list[dict] = []
         if use_openalex:
             try:
                 recs, _ = clients.openalex_search(q, per_page=oa_k, year_from=year_from)
                 for r in recs:
-                    if not r.title:
-                        continue
-                    p = upsert_publication(db, owner_id, r)
-                    pubs.setdefault(str(p.id), publication_to_dict(p))
+                    if r.title:
+                        p = upsert_publication(db, owner_id, r)
+                        fresh.append({**publication_to_dict(p), "curation": "project_reference" if p.id in proj_ids else
+                                      "library" if p.id in curated_ids else "discovered"})
             except ScholarlyError as e:
                 warnings.append(f"OpenAlex search failed for '{q}': {e}")
+        fresh_by_query.append(fresh)
+    # Project references always available to the agents, even when no query matched them lexically
+    if project_id and len(proj_hits) < 6:
+        for p in db.query(Publication).filter(Publication.id.in_(proj_ids)).limit(12):
+            proj_hits.setdefault(str(p.id), {**publication_to_dict(p), "curation": "project_reference"})
+    pubs: dict[str, dict] = {**proj_hits}
+    for pid_, d in lib_hits.items():
+        pubs.setdefault(pid_, d)
+    for i in range(max((len(f) for f in fresh_by_query), default=0)):  # interleave queries
+        for f in fresh_by_query:
+            if i < len(f):
+                pubs.setdefault(f[i]["id"], f[i])
     db.flush()
-    return {"kb": list(kb.values()), "publications": list(pubs.values()), "notes": list(notes.values()), "warnings": warnings}
+    return {"kb": list(kb.values()), "publications": list(pubs.values()), "notes": list(notes.values()), "warnings": warnings,
+            "curated_count": len(proj_hits) + len(lib_hits)}
 
 
 def note_items(notes: list[dict]) -> list[ContextItem]:

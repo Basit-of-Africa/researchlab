@@ -128,17 +128,28 @@ def _family(name: str) -> str:
 def compare_metadata(claimed: dict, rec: PubRecord) -> dict:
     """Compare claimed bibliographic fields with an authoritative record."""
     issues = []
+    notes = []
     sim = title_similarity(claimed.get("title", ""), rec.title) if claimed.get("title") else None
     if sim is not None and sim < 0.85:
         issues.append({"field": "title", "claimed": claimed.get("title"), "registry": rec.title, "similarity": round(sim, 3)})
     cy = claimed.get("year")
-    if cy and rec.year and int(cy) != int(rec.year):
-        issues.append({"field": "year", "claimed": cy, "registry": rec.year})
+    years = set(rec.year_candidates or []) | ({int(rec.year)} if rec.year else set())
+    if cy and years and int(cy) not in years:
+        if min(abs(int(cy) - y) for y in years) <= 1:
+            # Online-first vs print year: worth knowing, not an error.
+            notes.append({"field": "year", "claimed": cy, "registry": sorted(years), "note": "online and print years differ"})
+        else:
+            issues.append({"field": "year", "claimed": cy, "registry": sorted(years)})
     ca = [_family(a if isinstance(a, str) else (a.get("family") or a.get("name") or "")) for a in claimed.get("authors") or []]
     ra = [(a.family or _family(a.name)).lower() for a in rec.authors]
-    if ca and ra and ca[0] and ca[0] not in ra[:3]:
+
+    def same_person(x: str, y: str) -> bool:  # compound surnames: "sedeh" vs "amini sedeh"
+        tx, ty = set(x.replace("-", " ").split()), set(y.replace("-", " ").split())
+        return bool(tx & ty)
+
+    if ca and ra and ca[0] and not any(same_person(ca[0], r) for r in ra[:3]):
         issues.append({"field": "first_author", "claimed": ca[0], "registry": ra[:3]})
-    return {"title_similarity": sim, "issues": issues}
+    return {"title_similarity": sim, "issues": issues, "notes": notes}
 
 
 def verify_bibliographic(db: Session, owner_id: uuid.UUID, claimed: dict, *, reference_id=None, publication_id=None,

@@ -332,11 +332,25 @@ def sync_citations(db: Session, m: Manuscript, s: ManuscriptSection) -> None:
     db.flush()
 
 
+def _whole_text(m: Manuscript, default_total: int) -> str:
+    """Full manuscript text, shortened proportionally per section when a context budget is set."""
+    from app.config import get_settings
+
+    secs = [s for s in sorted(m.sections, key=lambda x: x.position) if s.content]
+    budget = get_settings().llm_context_char_budget
+    total = min(default_total, budget * 2) if budget else default_total  # reviews may use ~2x the source budget
+    per = max(400, total // max(1, len(secs)))
+    out = []
+    for s in secs:
+        t = s.content if len(s.content) <= per else s.content[: per // 2] + "\n[…section abridged…]\n" + s.content[-per // 2 :]
+        out.append(f"# {s.heading}\n{t}")
+    return "\n\n".join(out)
+
+
 def check_consistency(db: Session, m: Manuscript, job_id=None) -> dict:
-    secs = sorted(m.sections, key=lambda x: x.position)
-    body = "\n\n".join(f"# {s.heading}\n{s.content[:5000]}" for s in secs if s.content)
+    body = _whole_text(m, 60000)
     out = run_agent(db, m.owner_id, "reviewer", "consistency_check",
-        f"Check this manuscript for cross-section consistency.\nKey terms: {(m.quality_report or {}).get('key_terms')}\n\n{body[:60000]}\n\n"
+        f"Check this manuscript for cross-section consistency.\nKey terms: {(m.quality_report or {}).get('key_terms')}\n\n{body}\n\n"
         "Return JSON: {terminology_inconsistencies: [...], argument_progression: string, contradictions: [{between, issue}], "
         "repetition: [...], transition_problems: [...], research_question_alignment: string}.",
         context=[], project_id=m.project_id, job_id=job_id, json_mode=True, max_tokens=4000)
@@ -413,10 +427,9 @@ def reference_context_for_claim(db: Session, m: Manuscript, r: Reference, claim:
 
 
 def critical_review(db: Session, m: Manuscript, job_id=None) -> dict:
-    secs = sorted(m.sections, key=lambda x: x.position)
-    body = "\n\n".join(f"# {s.heading}\n{s.content}" for s in secs if s.content)
+    body = _whole_text(m, 90000)
     out = run_agent(db, m.owner_id, "reviewer", "manuscript_review",
-        f"Act as a rigorous peer reviewer for {m.target_journal or 'a reputable journal'}.\nRequirements:\n{requirements_text(m)}\n\n{body[:90000]}\n\n"
+        f"Act as a rigorous peer reviewer for {m.target_journal or 'a reputable journal'}.\nRequirements:\n{requirements_text(m)}\n\n{body}\n\n"
         "Return JSON: {overall_assessment, contribution_assessment, strengths:[...], major_concerns:[{issue, section, suggestion}], "
         "minor_concerns:[...], methodological_concerns:[...], unsupported_claims:[...], questions_for_author:[...], "
         "readiness: 'not_ready'|'major_revision'|'minor_revision'|'near_ready'}.",

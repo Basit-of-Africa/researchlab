@@ -143,7 +143,8 @@ def publication_items(pubs: list[dict]) -> list[ContextItem]:
         authors = p.get("authors") or []
         a = authors[0]["name"] if authors else "Unknown author"
         basis = "abstract" if p.get("abstract") else "metadata only"
-        label = (f"EXTERNAL EVIDENCE — {a}{' et al.' if len(authors) > 1 else ''} ({p.get('year') or 'n.d.'}) "
+        tag = {"project_reference": " [in your project references]", "library": " [in your curated library]"}.get(p.get("curation"), "")
+        label = (f"EXTERNAL EVIDENCE{tag} — {a}{' et al.' if len(authors) > 1 else ''} ({p.get('year') or 'n.d.'}) "
                  f"\"{p.get('title', '')[:150]}\" {p.get('venue') or ''} [{basis}; source: {p.get('source_db')}"
                  f"{'; DOI ' + p['doi'] if p.get('doi') else ''}; cited by {p.get('cited_by_count') if p.get('cited_by_count') is not None else 'unknown'}]")
         out.append(ContextItem("publication", label, p.get("abstract") or "(no abstract available)",
@@ -213,6 +214,30 @@ class AgentOutcome:
     model: str
 
 
+def fit_budget(items: list[ContextItem], budget: int) -> tuple[list[ContextItem], int]:
+    """Trim source context to a character budget (for rate-limited providers).
+
+    Items are already in priority order (project foundation, notes, then ranked retrieval). Each kept
+    item is shortened to a fair share of the budget; items that do not fit are dropped and counted.
+    """
+    if not budget or not items:
+        return items, 0
+    per_item = max(600, budget // max(1, min(len(items), 8)))
+    kept: list[ContextItem] = []
+    used = 0
+    for it in items:
+        room = budget - used - len(it.label) - 10
+        if room < 300:
+            break
+        text = it.text.strip()
+        limit = min(per_item, room)
+        if len(text) > limit:
+            text = text[:limit].rsplit(" ", 1)[0] + " …"
+        kept.append(ContextItem(it.kind, it.label, text, it.private, it.ref))
+        used += len(it.label) + len(text) + 10
+    return kept, len(items) - len(kept)
+
+
 def render_context(items: list[ContextItem]) -> str:
     blocks = []
     for i, it in enumerate(items, start=1):
@@ -245,12 +270,18 @@ def run_agent(
         kept = [i for i in items if not i.private]
         excluded = len(items) - len(kept)
         items = kept
+    from app.config import get_settings
+
+    items, trimmed = fit_budget(items, get_settings().llm_context_char_budget)
     ctx = render_context(items)
     system = "\n\n".join(x for x in [spec.role, INTEGRITY_RULES, profile_block(db, owner_id), extra_system] if x)
     note = ""
     if excluded:
         note = (f"\n\nNOTE: {excluded} private/unpublished source(s) were withheld from you under the researcher's data policy. "
                 "Do not speculate about their content.")
+    if trimmed:
+        note += (f"\n\nNOTE: {trimmed} lower-ranked source(s) were omitted to fit the AI provider's limits; "
+                 "the evidence shown is not exhaustive.")
     prompt = f"CONTEXT\n=======\n{ctx}{note}\n\nTASK\n====\n{instruction}"
     if json_mode:
         prompt += "\n\nRespond with a single valid JSON object only."
